@@ -13,7 +13,7 @@ NSString *const TBPlayerChanged = @"TBPlayerChanged";
 #define RING 131072
 typedef struct {
     ExtAudioFileRef file;
-    volatile int playing, ended, eof, eq, useTP;
+    volatile int playing, ended, eof, eq;
     volatile SInt64 pos, wr, rd;
     double fileSR;
     float g;
@@ -21,14 +21,11 @@ typedef struct {
     float z[10][2][2];
 } Ctx;
 static Ctx C;
-static void TBLog(NSString *m) {
-    NSString *p = [TBRoot() stringByAppendingPathComponent:@".data/log.txt"];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:p]) [@"" writeToFile:p atomically:NO encoding:NSUTF8StringEncoding error:nil];
-    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:p]; if (!h) return;
-    [h seekToEndOfFile]; [h writeData:[[m stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]]; [h closeFile];
-}
+static void TBLog(NSString *m) { TBLogMsg(m); }
 static float RL[RING], RR[RING], TMP[2][4096];
-static AudioUnit OUTU, TPU;
+static AudioUnit OUTU, TSU, VSU;          // output, time-stretch (keeps pitch), varispeed (pitch follows speed)
+static AudioUnit volatile CURU;          // the speed unit in use right now, or NULL at 1.0x
+static AudioUnitParameterID TSRATE;      // rate parameter id of whichever time-stretch unit we got
 static pthread_mutex_t M = PTHREAD_MUTEX_INITIALIZER;
 static const float EQF[10] = {32,64,125,250,500,1000,2000,4000,8000,16000};
 
@@ -71,7 +68,8 @@ static OSStatus tpCB(void *r, AudioUnitRenderActionFlags *f, const AudioTimeStam
 
 static OSStatus outCB(void *r, AudioUnitRenderActionFlags *f, const AudioTimeStamp *t, UInt32 b, UInt32 n, AudioBufferList *io) {
     if (!C.playing) { silence(io); *f |= kAudioUnitRenderAction_OutputIsSilence; return noErr; }
-    if (C.useTP) { if (AudioUnitRender(TPU, f, t, 0, n, io) != noErr) silence(io); return noErr; }
+    AudioUnit u = CURU;
+    if (u) { if (AudioUnitRender(u, f, t, 0, n, io) != noErr) silence(io); return noErr; }
     fill(io, n); return noErr;
 }
 
@@ -83,7 +81,7 @@ static AudioStreamBasicDescription FMT(void) {
     return f;
 }
 
-@implementation TBPlayer { BOOL _ready, _outRunning; NSTimer *_tick; int _ticks; }
+@implementation TBPlayer { BOOL _ready, _outRunning; NSTimer *_tick; int _ticks; NSString *_retry, *_awId; MPMediaItemArtwork *_aw; }
 @synthesize curId = _curId, playing = _playing, sleepAt = _sleepAt;
 
 + (TBPlayer *)shared { static TBPlayer *p; static dispatch_once_t o; dispatch_once(&o, ^{ p = [TBPlayer new]; C.g = 1; }); return p; }
@@ -133,28 +131,42 @@ static AudioStreamBasicDescription FMT(void) {
     }
 }
 
+static AudioUnit MakeSpeedUnit(OSType sub) {
+    AudioComponentDescription d = {kAudioUnitType_FormatConverter, sub, kAudioUnitManufacturer_Apple, 0, 0};
+    AudioComponent comp = AudioComponentFindNext(NULL, &d); AudioUnit u = NULL;
+    if (!comp || AudioComponentInstanceNew(comp, &u) != noErr || !u) return NULL;
+    AudioStreamBasicDescription f = FMT(); UInt32 mf = 8192;
+    AudioUnitSetProperty(u, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &mf, sizeof mf);
+    OSStatus e1 = AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f);
+    OSStatus e2 = AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &f, sizeof f);
+    AURenderCallbackStruct cb = {tpCB, NULL};
+    OSStatus e3 = AudioUnitSetProperty(u, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
+    OSStatus e4 = AudioUnitInitialize(u);
+    TBLogMsg([NSString stringWithFormat:@"speed unit %c%c%c%c: %d %d %d %d", (char)(sub >> 24), (char)(sub >> 16), (char)(sub >> 8), (char)sub, (int)e1, (int)e2, (int)e3, (int)e4]);
+    if (e1 || e2 || e3 || e4) { AudioComponentInstanceDispose(u); return NULL; }
+    return u;
+}
+
 - (void)setup {
     if (_ready) return;
     AudioComponentDescription od = {kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0};
-    AudioComponentDescription td = {kAudioUnitType_FormatConverter, kAudioUnitSubType_NewTimePitch, kAudioUnitManufacturer_Apple, 0, 0};
     AudioComponentInstanceNew(AudioComponentFindNext(NULL, &od), &OUTU);
-    AudioComponentInstanceNew(AudioComponentFindNext(NULL, &td), &TPU);
     AudioStreamBasicDescription f = FMT();
     // IMPORTANT: iOS asks for bigger chunks when the screen is locked; every unit must accept them or audio goes silent.
     UInt32 mf = 8192;
     AudioUnitSetProperty(OUTU, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &mf, sizeof mf);
-    AudioUnitSetProperty(TPU,  kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0, &mf, sizeof mf);
     OSStatus e1 = AudioUnitSetProperty(OUTU, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f);
     AURenderCallbackStruct ocb = {outCB, NULL};
     OSStatus e2 = AudioUnitSetProperty(OUTU, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &ocb, sizeof ocb);
     OSStatus e3 = AudioUnitInitialize(OUTU);
     TBLog([NSString stringWithFormat:@"setup: out format %d, callback %d, init %d", (int)e1, (int)e2, (int)e3]);
-    AudioUnitSetProperty(TPU, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input,  0, &f, sizeof f);
-    AudioUnitSetProperty(TPU, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &f, sizeof f);
-    AURenderCallbackStruct tcb = {tpCB, NULL};
-    AudioUnitSetProperty(TPU, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &tcb, sizeof tcb);
-    OSStatus e4 = AudioUnitInitialize(TPU);
-    TBLog([NSString stringWithFormat:@"setup: timepitch init %d", (int)e4]);
+    // Speed: Apple's lightweight iPod time-stretcher first (cheap on the A4), NewTimePitch as a fallback.
+    TSU = MakeSpeedUnit(kAudioUnitSubType_AUiPodTimeOther); TSRATE = kTimePitchParam_Rate;
+    if (!TSU) {
+        TSU = MakeSpeedUnit(kAudioUnitSubType_NewTimePitch); TSRATE = kNewTimePitchParam_Rate;
+        if (TSU) { AudioUnitSetParameter(TSU, kNewTimePitchParam_Overlap, kAudioUnitScope_Global, 0, 4, 0); AudioUnitSetParameter(TSU, kNewTimePitchParam_EnablePeakLocking, kAudioUnitScope_Global, 0, 0, 0); }
+    }
+    VSU = MakeSpeedUnit(kAudioUnitSubType_Varispeed);
     [NSThread detachNewThreadSelector:@selector(producer) toTarget:self withObject:nil];
     _ready = YES;
 }
@@ -175,17 +187,20 @@ static AudioStreamBasicDescription FMT(void) {
 
 - (void)applyRate {
     if (!_ready) return;
-    float r = [[[TBStore shared] song:_curId][@"rate"] floatValue]; if (r < .5) r = 1;
-    float cents = [TBStore shared].keepPitch ? 0 : 1200 * log2f(r);
-    int tp = (fabsf(r - 1) > .001f || fabsf(cents) > .5f) ? 1 : 0;
-    AudioUnitSetParameter(TPU, kNewTimePitchParam_Rate, kAudioUnitScope_Global, 0, r, 0);
-    AudioUnitSetParameter(TPU, kNewTimePitchParam_Pitch, kAudioUnitScope_Global, 0, cents, 0);
-    if (tp && !C.useTP) AudioUnitReset(TPU, kAudioUnitScope_Global, 0);
-    C.useTP = tp;
+    float r = TBClampRate([[[TBStore shared] song:_curId][@"rate"] floatValue]);
+    AudioUnit u = NULL;
+    if (fabsf(r - 1) > .001f) {
+        BOOL keep = [TBStore shared].keepPitch;
+        if (keep && TSU) { u = TSU; AudioUnitSetParameter(TSU, TSRATE, kAudioUnitScope_Global, 0, r, 0); }
+        else if (VSU) { u = VSU; AudioUnitSetParameter(VSU, kVarispeedParam_PlaybackRate, kAudioUnitScope_Global, 0, r, 0); }
+        else if (TSU) { u = TSU; AudioUnitSetParameter(TSU, TSRATE, kAudioUnitScope_Global, 0, r, 0); }
+    }
+    if (u && u != CURU) AudioUnitReset(u, kAudioUnitScope_Global, 0);
+    CURU = u;
 }
 - (void)setSpeed:(float)r forSong:(NSString *)sid {
     NSMutableDictionary *s = [TBStore shared].songs[sid]; if (!s) return;
-    s[@"rate"] = @(r); [[TBStore shared] save];
+    s[@"rate"] = @(TBClampRate(r)); [[TBStore shared] save];
     if ([sid isEqual:_curId]) { [self applyRate]; [self nowPlaying]; }
     [[NSNotificationCenter defaultCenter] postNotificationName:TBPlayerChanged object:nil];
 }
@@ -196,14 +211,31 @@ static AudioStreamBasicDescription FMT(void) {
 
 - (void)play:(NSString *)sid inList:(NSArray *)l { self.list = l ?: @[sid]; [self load:sid]; }
 
+static void Toast(NSString *msg) { [[NSNotificationCenter defaultCenter] postNotificationName:@"TBScanProgress" object:msg]; }
+
 - (void)load:(NSString *)sid {
     TBStore *st = [TBStore shared]; NSDictionary *s = [st song:sid]; if (!s) return;
+    if ([s[@"bad"] length] && ![s[@"play"] length]) { Toast(s[@"bad"]); return; }
+    if ([st needsFix:sid]) {   // e.g. YouTube audio saved as ".mp3": repackage before iOS tries to decode it as the wrong thing
+        _retry = sid; Toast(@"Fixing this file so iOS can play it\u2026");
+        [st makePlayable:sid done:^(BOOL ok, NSString *why) { if (ok) [self load:sid]; else Toast(why); }];
+        return;
+    }
     [self setup];
     [[AVAudioSession sharedInstance] setActive:YES error:nil];
-    C.playing = 0; usleep(40000);
-    ExtAudioFileRef f;
-    OSStatus oe = ExtAudioFileOpenURL((__bridge CFURLRef)[NSURL fileURLWithPath:[st path:s]], &f);
-    if (oe != noErr) { TBLog([NSString stringWithFormat:@"open failed %d: %@", (int)oe, [st path:s]]); return; }
+    ExtAudioFileRef f = NULL;
+    NSString *path = [st playPath:s];
+    OSStatus oe = ExtAudioFileOpenURL((__bridge CFURLRef)[NSURL fileURLWithPath:path], &f);
+    if (oe != noErr) {
+        TBLog([NSString stringWithFormat:@"open failed %d: %@", (int)oe, path]);
+        if (![_retry isEqual:sid]) {   // maybe it's a disguised file (e.g. YouTube audio named .mp3): repackage it, then try again once
+            _retry = sid; Toast(@"Fixing this file so iOS can play it…");
+            [st makePlayable:sid done:^(BOOL ok, NSString *why) { if (ok) [self load:sid]; else Toast(why); }];
+        } else Toast([NSString stringWithFormat:@"Can't play \u201c%@\u201d: iOS doesn't support this file.", s[@"title"]]);
+        return;
+    }
+    _retry = nil;
+    C.playing = 0; usleep(30000);
     AudioStreamBasicDescription fmt = FMT(), fd; UInt32 sz = sizeof fd;
     ExtAudioFileSetProperty(f, kExtAudioFileProperty_ClientDataFormat, sizeof fmt, &fmt);
     ExtAudioFileGetProperty(f, kExtAudioFileProperty_FileDataFormat, &sz, &fd);
@@ -217,7 +249,6 @@ static AudioStreamBasicDescription FMT(void) {
     _curId = sid;
     [self applyRate]; [self applyEQ]; [self prime];
     C.playing = 1; _playing = YES; [self startOut];
-    TBLog([NSString stringWithFormat:@"play %@ ring=%d eof=%d", s[@"title"], (int)(C.wr - C.rd), (int)C.eof]);
     st.plays[sid] = @([st.plays[sid] intValue] + 1);
     [st.recent removeObject:sid]; [st.recent insertObject:sid atIndex:0];
     while (st.recent.count > 50) [st.recent removeLastObject];
@@ -263,19 +294,33 @@ static AudioStreamBasicDescription FMT(void) {
     ExtAudioFileSeek(C.file, (SInt64)(sec * C.fileSR));
     C.wr = 0; C.rd = 0; C.eof = 0; C.ended = 0; C.pos = (SInt64)(sec * 44100);
     pthread_mutex_unlock(&M);
-    AudioUnitReset(TPU, kAudioUnitScope_Global, 0);
+    AudioUnit u = CURU; if (u) AudioUnitReset(u, kAudioUnitScope_Global, 0);
     [self prime]; C.playing = was;
 }
 - (double)position { return C.pos / 44100.0; }
 - (double)duration { NSDictionary *s = [[TBStore shared] song:_curId]; return s ? [s[@"dur"] doubleValue] : 0; }
 
 - (void)nowPlaying {
-    NSDictionary *s = [[TBStore shared] song:_curId]; if (!s) return;
-    float r = [s[@"rate"] floatValue]; if (r < .5) r = 1;
-    MPMediaItemArtwork *aw = [[MPMediaItemArtwork alloc] initWithImage:[[TBStore shared] thumbForSong:s]];
-    [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo = [NSDictionary dictionaryWithObjectsAndKeys:
-        s[@"title"], MPMediaItemPropertyTitle, s[@"artist"], MPMediaItemPropertyArtist, s[@"album"], MPMediaItemPropertyAlbumTitle,
-        s[@"dur"], MPMediaItemPropertyPlaybackDuration, @([self position]), MPNowPlayingInfoPropertyElapsedPlaybackTime,
-        @(_playing ? r : 0), MPNowPlayingInfoPropertyPlaybackRate, aw, MPMediaItemPropertyArtwork, nil];
+    TBStore *st = [TBStore shared]; NSDictionary *s = [st song:_curId]; if (!s) return;
+    float r = TBClampRate([s[@"rate"] floatValue]);
+    if (![_awId isEqual:_curId]) {
+        _awId = _curId; _aw = [[MPMediaItemArtwork alloc] initWithImage:[st thumbForSong:s]];
+        NSString *want = _curId;
+        UIImage *big = [st art:s size:TBArtL themed:NO done:^(UIImage *im) {
+            if (![want isEqual:self->_curId]) return;
+            self->_aw = [[MPMediaItemArtwork alloc] initWithImage:im]; [self nowPlaying];
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"TBBigArt" object:want];
+        }];
+        if (big) _aw = [[MPMediaItemArtwork alloc] initWithImage:big];
+    }
+    NSMutableDictionary *info = [NSMutableDictionary dictionary];
+    if (s[@"title"]) info[MPMediaItemPropertyTitle] = s[@"title"];
+    if (s[@"artist"]) info[MPMediaItemPropertyArtist] = s[@"artist"];
+    if (s[@"album"]) info[MPMediaItemPropertyAlbumTitle] = s[@"album"];
+    info[MPMediaItemPropertyPlaybackDuration] = s[@"dur"] ?: @0;
+    info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @([self position]);
+    info[MPNowPlayingInfoPropertyPlaybackRate] = @(_playing ? r : 0);
+    if (_aw) info[MPMediaItemPropertyArtwork] = _aw;
+    [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo = info;
 }
 @end

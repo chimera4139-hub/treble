@@ -9,8 +9,11 @@
 @property (nonatomic, strong) UIColor *tabA, *tabB, *tabText, *tabSel, *navA, *navB, *navLine, *navText, *navAccent;
 @property (nonatomic) CGFloat rowH, artSize, artPad, artRadius, hdrH, bigH, bigSize, miniH, miniInset, chipH, szTitle, szSub;
 @property (nonatomic) BOOL largeTitle, pills, showSep, floatMini, circleArt, upper, customHeaders;
+@property (nonatomic) BOOL apple;                          // Modern = real Apple Music layout (carousels, grids, centred headers, tinted player)
+@property (nonatomic, strong) UIColor *segTrack, *segThumb, *hilite, *card;
 @property (nonatomic, copy) NSString *fTitle, *fSub, *fHead, *fBig, *fNav;
 + (TBTheme *)cur;
++ (int)stamp;                               // changes every time the theme is rebuilt (used for image caches)
 + (void)reload;
 + (NSArray *)names;
 + (NSArray *)modeNames;
@@ -20,6 +23,7 @@
 - (UIColor *)bgColor;                       // pattern (wood) or plain
 - (UIFont *)titleFont; - (UIFont *)subFont; - (UIFont *)headFont; - (UIFont *)bigFont; - (UIFont *)navFont; - (UIFont *)chipFont;
 - (UIImage *)art:(UIImage *)src;           // themed row artwork
+- (UIImage *)tile:(UIImage *)src;          // themed big tile artwork (rounded, hairline)
 - (void)styleCell:(UITableViewCell *)c;
 - (UIView *)headerView:(NSString *)t;
 - (UIView *)footerView:(NSString *)t;

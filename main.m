@@ -21,7 +21,9 @@
 - (void)themeTick { TBThemeTick(); }
 - (void)applicationDidReceiveMemoryWarning:(UIApplication *)a { [[TBStore shared] purge]; [TBTheme purge]; }
 - (void)applicationDidBecomeActive:(UIApplication *)a { TBThemeTick(); }
-- (void)applicationDidEnterBackground:(UIApplication *)a { [[TBStore shared] save]; }
+- (void)applicationDidEnterBackground:(UIApplication *)a { [[TBStore shared] saveNow]; }
+- (void)applicationWillTerminate:(UIApplication *)a { [[TBStore shared] saveNow]; }
+- (void)applicationWillResignActive:(UIApplication *)a { [[TBStore shared] saveNow]; }
 - (void)applicationWillEnterForeground:(UIApplication *)a { [[TBStore shared] scan]; }
 @end
 

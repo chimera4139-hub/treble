@@ -9,8 +9,8 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleIdentifier</key><string>com.iulian.treble</string>
 <key>CFBundleName</key><string>Treble</string>
 <key>CFBundleDisplayName</key><string>Treble</string>
-<key>CFBundleVersion</key><string>1.1.1</string>
-<key>CFBundleShortVersionString</key><string>1.1.1</string>
+<key>CFBundleVersion</key><string>1.2.0</string>
+<key>CFBundleShortVersionString</key><string>1.2.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundleIconFiles</key><array><string>icon.png</string><string>icon@2x.png</string></array>

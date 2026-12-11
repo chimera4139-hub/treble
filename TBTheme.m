@@ -1,6 +1,7 @@
 #import "TBTheme.h"
 #import "TBStore.h"
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 
 #define RGB(r,g,b) [UIColor colorWithRed:(r)/255.0 green:(g)/255.0 blue:(b)/255.0 alpha:1]
 #define RGBA(r,g,b,a) [UIColor colorWithRed:(r)/255.0 green:(g)/255.0 blue:(b)/255.0 alpha:(a)]
@@ -8,6 +9,8 @@
 
 static TBTheme *gCur;
 static NSCache *gArt;
+static int gStamp = 1;
+static char kStyled;
 
 #pragma mark image helpers
 static UIImage *Grad(CGSize sz, UIColor *a, UIColor *b, UIColor *line, BOOL lineTop) {
@@ -49,8 +52,9 @@ static UIImage *Wood(BOOL dark) {
 + (void)reload {
     TBStore *s = [TBStore shared]; BOOL dark = (s.mode == 1);
     if (s.mode == 2) { NSInteger h = [[NSCalendar currentCalendar] components:NSHourCalendarUnit fromDate:[NSDate date]].hour; dark = (h >= 19 || h < 7); }
-    gCur = [self make:s.theme dark:dark];
+    gCur = [self make:s.theme dark:dark]; gStamp++;
 }
++ (int)stamp { return gStamp; }
 + (void)purge { [gArt removeAllObjects]; }
 + (UIImage *)solid:(UIColor *)c { return Grad(CGSizeMake(4, 4), c, c, nil, NO); }
 + (UIImage *)vinyl:(CGFloat)S {
@@ -69,24 +73,27 @@ static UIImage *Wood(BOOL dark) {
     t.rowH = 60; t.artSize = 60; t.artPad = 0; t.artRadius = 0; t.hdrH = 22; t.bigH = 0; t.bigSize = 28; t.miniH = 44; t.miniInset = 44; t.chipH = 44; t.szTitle = 17; t.szSub = 14;
     t.largeTitle = NO; t.pills = NO; t.showSep = YES; t.floatMini = NO; t.circleArt = NO; t.upper = NO; t.customHeaders = NO;
     switch (k) {
-    case 1: // ---------------- Modern (Apple Music style)
-        t.rowH = 68; t.artSize = 52; t.artPad = 14; t.artRadius = 6; t.hdrH = 40; t.bigH = 46; t.bigSize = 32; t.miniH = 52; t.miniInset = 62;
-        t.largeTitle = YES; t.pills = YES; t.floatMini = YES; t.customHeaders = YES; t.szTitle = 16; t.szSub = 13;
-        t.fTitle = @"HelveticaNeue-Medium"; t.fSub = @"HelveticaNeue"; t.fHead = @"HelveticaNeue-Bold"; t.fBig = @"HelveticaNeue-Bold"; t.fNav = @"HelveticaNeue-Bold";
+    case 1: // ---------------- Modern (current Apple Music)
+        t.apple = YES;
+        t.rowH = 60; t.artSize = 48; t.artPad = 16; t.artRadius = 4; t.hdrH = 46; t.bigH = 48; t.bigSize = 34; t.miniH = 56; t.miniInset = 70; t.chipH = 44;
+        t.largeTitle = YES; t.pills = NO; t.showSep = NO; t.floatMini = YES; t.customHeaders = YES; t.szTitle = 16; t.szSub = 13;
+        t.fTitle = @"HelveticaNeue"; t.fSub = @"HelveticaNeue"; t.fHead = @"HelveticaNeue-Bold"; t.fBig = @"HelveticaNeue-Bold"; t.fNav = @"HelveticaNeue-Medium";
         if (!d) {
-            t.bg = WH(1); t.rowBg = WH(1); t.text = WH(.07); t.sub = RGB(142, 142, 147); t.accent = RGB(250, 45, 72); t.warn = RGB(255, 59, 48); t.sep = RGB(229, 229, 234); t.hdrText = WH(.07);
-            t.chipBg = RGB(240, 240, 245); t.chipText = WH(.25); t.chipSelBg = t.accent; t.chipSelText = WH(1); t.segTint = RGB(150, 150, 155);
-            t.navA = RGB(252, 252, 252); t.navB = RGB(246, 246, 248); t.navLine = RGB(220, 220, 225); t.navText = WH(.07); t.navAccent = t.accent;
-            t.tabA = RGB(249, 249, 250); t.tabB = RGB(243, 243, 246); t.tabText = RGB(142, 142, 147); t.tabSel = t.accent;
-            t.miniA = RGB(248, 248, 250); t.miniB = RGB(234, 234, 239); t.miniText = WH(.07); t.miniSub = RGB(120, 120, 126);
-            t.npA = WH(1); t.npB = RGB(240, 240, 245); t.npText = WH(.07); t.npSub = RGB(120, 120, 126);
+            t.bg = WH(1); t.rowBg = WH(1); t.text = WH(0); t.sub = RGB(138, 138, 142); t.accent = RGB(250, 45, 72); t.warn = RGB(255, 59, 48); t.sep = RGB(200, 199, 204); t.hdrText = WH(0);
+            t.segTrack = RGB(238, 238, 239); t.segThumb = WH(1); t.hilite = RGB(209, 209, 214); t.card = RGB(242, 242, 247);
+            t.chipBg = RGB(238, 238, 239); t.chipText = t.accent; t.chipSelBg = RGB(238, 238, 239); t.chipSelText = t.accent; t.segTint = RGB(150, 150, 155);
+            t.navA = WH(1); t.navB = WH(1); t.navLine = nil; t.navText = WH(0); t.navAccent = t.accent;
+            t.tabA = RGB(249, 249, 249); t.tabB = RGB(247, 247, 247); t.tabText = RGB(153, 153, 153); t.tabSel = t.accent;
+            t.miniA = RGB(246, 246, 248); t.miniB = RGB(240, 240, 243); t.miniText = WH(0); t.miniSub = RGB(120, 120, 126);
+            t.npA = RGB(120, 120, 128); t.npB = RGB(40, 40, 46); t.npText = WH(1); t.npSub = RGBA(255, 255, 255, .62);
         } else {
-            t.bg = WH(0); t.rowBg = WH(0); t.text = WH(1); t.sub = RGB(152, 152, 157); t.accent = RGB(252, 60, 84); t.warn = RGB(255, 90, 80); t.sep = RGB(44, 44, 46); t.hdrText = WH(1);
-            t.chipBg = RGB(44, 44, 46); t.chipText = WH(.9); t.chipSelBg = t.accent; t.chipSelText = WH(1); t.segTint = RGB(80, 80, 84);
-            t.navA = RGB(30, 30, 32); t.navB = RGB(24, 24, 26); t.navLine = RGB(50, 50, 54); t.navText = WH(1); t.navAccent = t.accent;
-            t.tabA = RGB(28, 28, 30); t.tabB = RGB(20, 20, 22); t.tabText = RGB(130, 130, 136); t.tabSel = t.accent;
-            t.miniA = RGB(54, 54, 58); t.miniB = RGB(40, 40, 44); t.miniText = WH(1); t.miniSub = RGB(160, 160, 165);
-            t.npA = RGB(56, 56, 62); t.npB = WH(0); t.npText = WH(1); t.npSub = RGB(160, 160, 165);
+            t.bg = WH(0); t.rowBg = WH(0); t.text = WH(1); t.sub = RGB(141, 141, 147); t.accent = RGB(252, 60, 84); t.warn = RGB(255, 90, 80); t.sep = RGB(56, 56, 58); t.hdrText = WH(1);
+            t.segTrack = RGB(28, 28, 30); t.segThumb = RGB(99, 99, 102); t.hilite = RGB(44, 44, 46); t.card = RGB(28, 28, 30);
+            t.chipBg = RGB(28, 28, 30); t.chipText = t.accent; t.chipSelBg = RGB(28, 28, 30); t.chipSelText = t.accent; t.segTint = RGB(80, 80, 84);
+            t.navA = WH(0); t.navB = WH(0); t.navLine = nil; t.navText = WH(1); t.navAccent = t.accent;
+            t.tabA = RGB(22, 22, 22); t.tabB = RGB(18, 18, 18); t.tabText = RGB(128, 128, 128); t.tabSel = t.accent;
+            t.miniA = RGB(36, 36, 38); t.miniB = RGB(30, 30, 32); t.miniText = WH(1); t.miniSub = RGB(160, 160, 165);
+            t.npA = RGB(70, 70, 76); t.npB = RGB(10, 10, 12); t.npText = WH(1); t.npSub = RGBA(255, 255, 255, .6);
         }
         break;
     case 2: // ---------------- Spotify
@@ -173,20 +180,17 @@ static UIImage *Wood(BOOL dark) {
     if (n) { UIFont *f = [UIFont fontWithName:n size:s]; if (f) return f; }
     return b ? [UIFont boldSystemFontOfSize:s] : [UIFont systemFontOfSize:s];
 }
-- (UIFont *)titleFont { return [self f:_fTitle size:_szTitle bold:YES]; }
+- (UIFont *)titleFont { return [self f:_fTitle size:_szTitle bold:!_apple]; }
 - (UIFont *)subFont   { return [self f:_fSub size:_szSub bold:NO]; }
-- (UIFont *)headFont  { return [self f:_fHead size:_kind == 4 ? 26 : (_kind == 3 ? 14 : 20) bold:YES]; }
+- (UIFont *)headFont  { return [self f:_fHead size:_kind == 4 ? 26 : (_kind == 3 ? 14 : (_apple ? 22 : 20)) bold:YES]; }
 - (UIFont *)bigFont   { return [self f:_fBig size:_bigSize bold:YES]; }
 - (UIFont *)navFont   { return [self f:_fNav size:_kind == 4 ? 22 : 17 bold:YES]; }
-- (UIFont *)chipFont  { return [self f:_kind == 4 ? @"HelveticaNeue-CondensedBold" : (_kind == 3 ? @"Georgia-Bold" : @"HelveticaNeue-Bold") size:_kind == 4 ? 16 : 13 bold:YES]; }
+- (UIFont *)chipFont  { return [self f:_kind == 4 ? @"HelveticaNeue-CondensedBold" : (_kind == 3 ? @"Georgia-Bold" : (_apple ? @"HelveticaNeue-Medium" : @"HelveticaNeue-Bold")) size:_kind == 4 ? 16 : (_apple ? 15 : 13) bold:YES]; }
 - (UIColor *)bgColor { return _bg; }
 
 #pragma mark artwork
 - (UIImage *)art:(UIImage *)src {
     if (!src || _kind == 0) return src;
-    if (!gArt) { gArt = [NSCache new]; gArt.countLimit = 120; }
-    NSString *key = [NSString stringWithFormat:@"%p|%d|%d", (__bridge void *)src, _kind, _dark];
-    UIImage *hit = [gArt objectForKey:key]; if (hit) return hit;
     CGFloat s = _artSize, p = _artPad; CGRect r = CGRectMake(p, 0, s, s);
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(p + s, s), NO, 0); CGContextRef c = UIGraphicsGetCurrentContext();
     CGContextSaveGState(c);
@@ -195,6 +199,7 @@ static UIImage *Wood(BOOL dark) {
     [src drawInRect:r];
     CGContextRestoreGState(c);
     if (_kind == 4) { [_text setStroke]; CGContextSetLineWidth(c, 2); CGContextStrokeRect(c, CGRectInset(r, 1, 1)); }
+    if (_apple) { [[UIColor colorWithWhite:0 alpha:.12] setStroke]; CGContextSetLineWidth(c, .5); [[UIBezierPath bezierPathWithRoundedRect:CGRectInset(r, .25, .25) cornerRadius:_artRadius] stroke]; }
     if (_kind == 3) {
         [RGB(20, 12, 6) setStroke]; CGContextSetLineWidth(c, 2); CGContextStrokeEllipseInRect(c, CGRectInset(r, 1, 1));
         CGPoint m = CGPointMake(p + s / 2, s / 2);
@@ -202,31 +207,55 @@ static UIImage *Wood(BOOL dark) {
         [RGB(30, 20, 10) setFill]; CGContextFillEllipseInRect(c, CGRectMake(m.x - 2.5, m.y - 2.5, 5, 5));
     }
     UIImage *im = UIGraphicsGetImageFromCurrentImageContext(); UIGraphicsEndImageContext();
-    [gArt setObject:im forKey:key]; return im;
+    return im;
+}
+
+- (UIImage *)tile:(UIImage *)src {
+    if (!src) return nil;
+    CGSize sz = src.size; CGRect r = CGRectMake(0, 0, sz.width, sz.height);
+    CGFloat rad = _apple ? 8 : (_kind == 2 ? 4 : (_kind == 4 ? 0 : 6));
+    UIGraphicsBeginImageContextWithOptions(sz, NO, 0); CGContextRef c = UIGraphicsGetCurrentContext();
+    CGContextSaveGState(c);
+    if (_circleArt) [[UIBezierPath bezierPathWithOvalInRect:r] addClip]; else if (rad > 0) [[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:rad] addClip];
+    [src drawInRect:r]; CGContextRestoreGState(c);
+    if (_apple) { [[UIColor colorWithWhite:0 alpha:.10] setStroke]; CGContextSetLineWidth(c, .5); [[UIBezierPath bezierPathWithRoundedRect:CGRectInset(r, .25, .25) cornerRadius:rad] stroke]; }
+    if (_kind == 4) { [_text setStroke]; CGContextSetLineWidth(c, 3); CGContextStrokeRect(c, CGRectInset(r, 1.5, 1.5)); }
+    UIImage *im = UIGraphicsGetImageFromCurrentImageContext(); UIGraphicsEndImageContext(); return im;
 }
 
 #pragma mark cells / headers
 - (void)styleCell:(UITableViewCell *)c {
-    c.textLabel.backgroundColor = [UIColor clearColor]; c.detailTextLabel.backgroundColor = [UIColor clearColor];
     c.textLabel.textColor = c.tag == 1 ? _warn : (c.tag == 2 ? _accent : _text);
     c.detailTextLabel.textColor = _sub;
     c.textLabel.font = [self titleFont]; c.detailTextLabel.font = [self subFont];
     if (_upper && c.textLabel.text) c.textLabel.text = [c.textLabel.text uppercaseString];
-    CGFloat h = c.bounds.size.height > 1 ? c.bounds.size.height : _rowH;
-    UIView *sel = [UIView new]; sel.backgroundColor = _kind == 4 ? _accent : [_accent colorWithAlphaComponent:.28];
+    BOOL img = c.imageView.image != nil;
+    NSNumber *want = @(gStamp * 100 + (int)c.tag * 10 + (img ? 1 : 0));
+    if ([objc_getAssociatedObject(c, &kStyled) isEqual:want]) return;    // already built for this theme: skip the expensive part
+    objc_setAssociatedObject(c, &kStyled, want, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    c.textLabel.backgroundColor = [UIColor clearColor]; c.detailTextLabel.backgroundColor = [UIColor clearColor];
+    CGFloat h = c.bounds.size.height > 1 ? c.bounds.size.height : _rowH, w = c.bounds.size.width > 1 ? c.bounds.size.width : 320;
+    UIView *sel = [UIView new]; sel.backgroundColor = _kind == 4 ? _accent : (_apple ? _hilite : [_accent colorWithAlphaComponent:.28]);
     if (_kind == 3) {
         c.backgroundColor = [UIColor clearColor];
         UIView *bv = [[UIView alloc] initWithFrame:c.bounds]; bv.backgroundColor = [UIColor clearColor];
-        UIView *card = [[UIView alloc] initWithFrame:CGRectMake(6, 3, c.bounds.size.width - 12, h - 6)];
+        UIView *card = [[UIView alloc] initWithFrame:CGRectMake(6, 3, w - 12, h - 6)];
         card.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         card.backgroundColor = _rowBg; card.layer.cornerRadius = 8; card.layer.borderWidth = 1; card.layer.borderColor = _sep.CGColor;
         [bv addSubview:card]; c.backgroundView = bv;
-        UIView *sv = [[UIView alloc] initWithFrame:c.bounds]; UIView *sc = [[UIView alloc] initWithFrame:CGRectMake(6, 3, c.bounds.size.width - 12, h - 6)];
+        UIView *sv = [[UIView alloc] initWithFrame:c.bounds]; UIView *sc = [[UIView alloc] initWithFrame:CGRectMake(6, 3, w - 12, h - 6)];
         sc.autoresizingMask = card.autoresizingMask; sc.backgroundColor = [RGB(255, 196, 64) colorWithAlphaComponent:.55]; sc.layer.cornerRadius = 8; [sv addSubview:sc]; c.selectedBackgroundView = sv;
     } else if (_kind == 4) {
         UIView *bv = [[UIView alloc] initWithFrame:c.bounds]; bv.backgroundColor = c.tag == 2 ? [_accent colorWithAlphaComponent:.14] : _rowBg;
-        UIView *rule = [[UIView alloc] initWithFrame:CGRectMake(0, h - 2, c.bounds.size.width, 2)]; rule.backgroundColor = _text;
+        UIView *rule = [[UIView alloc] initWithFrame:CGRectMake(0, h - 2, w, 2)]; rule.backgroundColor = _text;
         rule.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin; [bv addSubview:rule]; c.backgroundView = bv; c.selectedBackgroundView = sel;
+    } else if (_apple) {
+        c.backgroundColor = _rowBg;
+        UIView *bv = [[UIView alloc] initWithFrame:c.bounds]; bv.backgroundColor = _rowBg;
+        CGFloat x = img ? c.imageView.image.size.width + 10 : 16;
+        UIView *line = [[UIView alloc] initWithFrame:CGRectMake(x, h - .5, w - x, .5)]; line.backgroundColor = _sep;
+        line.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin; [bv addSubview:line];
+        c.backgroundView = bv; c.selectedBackgroundView = sel;
     } else {
         c.backgroundColor = _rowBg;
         if (_kind != 0) c.selectedBackgroundView = sel;
@@ -242,7 +271,7 @@ static UIImage *Wood(BOOL dark) {
             l.textColor = RGB(58, 36, 18); l.shadowColor = RGBA(255, 240, 200, .7); l.shadowOffset = CGSizeMake(0, 1); break; }
         case 4: v.backgroundColor = _bg; { UIView *r = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 3)]; r.backgroundColor = _text; [v addSubview:r]; } l.frame = CGRectMake(16, 3, 288, h - 3); l.textColor = _text; break;
         case 0: { UIImageView *iv = [[UIImageView alloc] initWithImage:Grad(CGSizeMake(4, h), WH(.34), WH(.22), nil, NO)]; iv.frame = v.bounds; [v addSubview:iv]; l.textColor = WH(.85); l.font = [UIFont boldSystemFontOfSize:15]; break; }
-        default: v.backgroundColor = _bg; l.textColor = _text; l.frame = CGRectMake(16, 8, 288, h - 8); break;
+        default: v.backgroundColor = _bg; l.textColor = _text; l.frame = CGRectMake(16, _apple ? 12 : 8, 288, h - (_apple ? 14 : 8)); break;
     }
     [v addSubview:l]; return v;
 }
@@ -266,8 +295,23 @@ static UIImage *Wood(BOOL dark) {
     b.layer.shadowColor = RGB(255, 190, 60).CGColor; b.layer.shadowOpacity = (_kind == 3 && s) ? 1 : 0; b.layer.shadowRadius = 7; b.layer.shadowOffset = CGSizeZero;
 }
 - (UIView *)chipBar:(id)target action:(SEL)act selected:(int)sel {
+    NSArray *t = @[@"All", @"Music", @"Podcasts", @"Audiobooks"];
+    if (_apple) {
+        UIView *v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, _chipH)]; v.backgroundColor = [UIColor clearColor];
+        UIView *track = [[UIView alloc] initWithFrame:CGRectMake(16, (_chipH - 30) / 2, 288, 30)]; track.backgroundColor = _segTrack; track.layer.cornerRadius = 8; track.tag = 901; [v addSubview:track];
+        UIView *thumb = [[UIView alloc] initWithFrame:CGRectMake(2, 2, 70, 26)]; thumb.backgroundColor = _segThumb; thumb.layer.cornerRadius = 7; thumb.tag = 900;
+        thumb.layer.shadowColor = [UIColor blackColor].CGColor; thumb.layer.shadowOpacity = _dark ? 0 : .12; thumb.layer.shadowRadius = 2; thumb.layer.shadowOffset = CGSizeMake(0, 1);
+        thumb.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:thumb.bounds cornerRadius:7].CGPath;
+        [track addSubview:thumb];
+        for (int i = 0; i < 4; i++) {
+            UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom]; b.tag = i; b.frame = CGRectMake(i * 72, 0, 72, 30);
+            [b setTitle:t[i] forState:UIControlStateNormal]; b.titleLabel.font = [self f:@"HelveticaNeue-Medium" size:13 bold:YES];
+            [b setTitleColor:_text forState:UIControlStateNormal]; [b addTarget:target action:act forControlEvents:UIControlEventTouchUpInside]; [track addSubview:b];
+        }
+        [self selectChips:v index:sel]; return v;
+    }
     UIScrollView *sv = [[UIScrollView alloc] initWithFrame:CGRectMake(0, 0, 320, _chipH)]; sv.showsHorizontalScrollIndicator = NO; sv.backgroundColor = [UIColor clearColor];
-    NSArray *t = @[@"All", @"Music", @"Podcasts", @"Audiobooks"]; CGFloat x = 14;
+    CGFloat x = 14;
     for (int i = 0; i < 4; i++) {
         UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom]; b.tag = i;
         [b setTitle:_upper ? [t[i] uppercaseString] : t[i] forState:UIControlStateNormal]; b.titleLabel.font = [self chipFont];
@@ -276,15 +320,26 @@ static UIImage *Wood(BOOL dark) {
     }
     sv.contentSize = CGSizeMake(x + 6, _chipH); return sv;
 }
-- (void)selectChips:(UIView *)bar index:(int)i { for (UIView *v in bar.subviews) if ([v isKindOfClass:[UIButton class]]) [self styleChip:(UIButton *)v sel:v.tag == i]; }
+- (void)selectChips:(UIView *)bar index:(int)i {
+    UIView *track = [bar viewWithTag:901];
+    if (track) {
+        UIView *thumb = [track viewWithTag:900];
+        [UIView animateWithDuration:.2 animations:^{ thumb.frame = CGRectMake(i * 72 + 2, 2, 68, 26); }];
+        for (UIView *v in track.subviews) if ([v isKindOfClass:[UIButton class]])
+            [(UIButton *)v setTitleColor:v.tag == i ? _text : [_text colorWithAlphaComponent:.75] forState:UIControlStateNormal];
+        return;
+    }
+    for (UIView *v in bar.subviews) if ([v isKindOfClass:[UIButton class]]) [self styleChip:(UIButton *)v sel:v.tag == i];
+}
 - (UIButton *)button:(NSString *)t primary:(BOOL)p {
     if (_kind == 0) { UIButton *b = [UIButton buttonWithType:UIButtonTypeRoundedRect]; [b setTitle:t forState:UIControlStateNormal]; b.titleLabel.font = [UIFont boldSystemFontOfSize:12]; return b; }
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom]; [b setTitle:_upper ? [t uppercaseString] : t forState:UIControlStateNormal];
+    if (_apple) { b.backgroundColor = _segTrack; b.layer.cornerRadius = 10; [b setTitleColor:_accent forState:UIControlStateNormal]; [b setTitleColor:[_accent colorWithAlphaComponent:.4] forState:UIControlStateHighlighted]; b.titleLabel.font = [self f:@"HelveticaNeue-Medium" size:p ? 16 : 14 bold:YES]; return b; }
     b.titleLabel.font = [self chipFont]; [self styleChip:b sel:p]; if (_kind == 3 || _kind == 4) b.layer.shadowOpacity = 0; return b;
 }
 
 #pragma mark bars
-- (UIImage *)tabBgImage { return Grad(CGSizeMake(4, 49), _tabA, _tabB, _kind == 3 ? RGB(201, 162, 75) : (_kind == 1 ? _navLine : nil), YES); }
+- (UIImage *)tabBgImage { return Grad(CGSizeMake(4, 49), _tabA, _tabB, _kind == 3 ? RGB(201, 162, 75) : (_apple ? (_dark ? RGB(40, 40, 42) : RGB(200, 200, 204)) : nil), YES); }
 - (UIImage *)tabSelImage {   // iOS draws this at its own size inside each tab, so it must be exactly one tab wide (320/5 = 64)
     CGSize sz = CGSizeMake(64, 49);
     if (_kind == 4) return Grad(sz, _accent, _accent, nil, NO);
